@@ -1,0 +1,2 @@
+# Issue 作成画面の設定。テンプレートを使わない空 Issue を禁止する
+blank_issues_enabled: false

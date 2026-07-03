@@ -1,0 +1,19 @@
+# コピー先: .github/workflows/ci.yml (Laravel 案件用)
+# 組織共通の再利用可能ワークフローを呼び出すだけのラッパー。
+# php-version は案件の composer.json に合わせて書き換える。
+name: CI
+
+on: [pull_request]
+
+jobs:
+  ci:
+    uses: Crisp-Code-inc/.github/.github/workflows/reusable-laravel-ci.yml@main
+    with:
+      php-version: '8.3'
+      run-pint: true
+      # Vite + React/Vue のビルドがある案件は true にする
+      run-frontend: false
+      # phpunit.xml の DB_CONNECTION が mysql の案件のみ、DB_DATABASE と同じ名前を指定
+      # mysql-database: 'xxx_test'
+      # 導入初期はテスト失敗でもマージをブロックしない。安定したら false にする
+      soft-fail: true

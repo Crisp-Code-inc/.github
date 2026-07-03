@@ -1,0 +1,122 @@
+# Laravel プロジェクト共通の再利用可能 CI(Pint + PHPUnit、任意でフロントエンドビルド)
+# 呼び出し側リポジトリの .github/workflows/ci.yml から uses で参照する:
+#
+#   on: [pull_request]
+#   jobs:
+#     ci:
+#       uses: Crisp-Code-inc/.github/.github/workflows/reusable-laravel-ci.yml@main
+#       with:
+#         php-version: '8.3'
+#
+# DB について:
+# - phpunit.xml が DB_CONNECTION=sqlite の案件: 追加設定不要(MySQL サービスは無視される)
+# - phpunit.xml が DB_CONNECTION=mysql の案件: mysql-database に phpunit.xml の
+#   DB_DATABASE と同じテスト用 DB 名を指定する(例: outreach_test)
+
+name: Laravel CI
+
+on:
+  workflow_call:
+    inputs:
+      php-version:
+        description: 'PHP バージョン(例: 8.1 / 8.2 / 8.3)'
+        type: string
+        default: '8.2'
+      run-pint:
+        description: 'Pint によるコードスタイルチェックを実行するか'
+        type: boolean
+        default: true
+      run-frontend:
+        description: 'npm ci + build(vitest 設定があればテストも)を実行するか'
+        type: boolean
+        default: false
+      node-version:
+        description: 'Node.js バージョン'
+        type: string
+        default: '20'
+      soft-fail:
+        description: 'true にするとテスト失敗でもワークフロー全体は成功扱いにする(導入初期用)'
+        type: boolean
+        default: false
+      mysql-database:
+        description: 'MySQL を使うテストの DB 名(phpunit.xml の DB_DATABASE に合わせる)'
+        type: string
+        default: 'testing'
+
+jobs:
+  php:
+    name: PHP ${{ inputs.php-version }} / Pint + PHPUnit
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ inputs.soft-fail }}
+    services:
+      # phpunit.xml が mysql を指す案件用のテスト DB。sqlite 案件では使われないだけで無害
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: ${{ inputs.mysql-database }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # CI 内の使い捨て MySQL への接続情報(sqlite 案件では参照されない)
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: password
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PHP セットアップ
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          coverage: none
+
+      - name: Composer 依存インストール
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: .env 準備
+        run: |
+          if [ ! -f .env ]; then cp .env.example .env; fi
+          php artisan key:generate
+
+      - name: Pint(コードスタイルチェック)
+        if: ${{ inputs.run-pint }}
+        run: ./vendor/bin/pint --test
+
+      - name: PHPUnit
+        run: php artisan test
+
+  frontend:
+    name: Node ${{ inputs.node-version }} / build
+    if: ${{ inputs.run-frontend }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ inputs.soft-fail }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node.js セットアップ
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: npm 依存インストール
+        run: npm ci
+
+      - name: ビルド
+        run: npm run build
+
+      # vitest の設定ファイルがあるリポジトリだけテストを実行する
+      - name: Vitest
+        run: |
+          if [ -f vitest.config.ts ] || [ -f vitest.config.js ] || [ -f vitest.config.mts ]; then
+            npx vitest run
+          else
+            echo "vitest 設定なしのためスキップ"
+          fi
