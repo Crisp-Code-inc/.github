@@ -42,6 +42,10 @@ on:
         description: 'MySQL を使うテストの DB 名(phpunit.xml の DB_DATABASE に合わせる)'
         type: string
         default: 'testing'
+      setup-command:
+        description: 'テスト実行前に走らせるリポジトリ固有の前処理(例: PDF 用フォントの apt 導入 + キャッシュ生成)。空なら何もしない'
+        type: string
+        default: ''
 
 jobs:
   php:
@@ -84,6 +88,11 @@ jobs:
         run: |
           if [ ! -f .env ]; then cp .env.example .env; fi
           php artisan key:generate
+
+      # 呼び出し側リポジトリ固有の前処理(dompdf フォント導入等)。ワークフロー本体を増改築せずに済ませるための汎用フック
+      - name: 追加セットアップ
+        if: ${{ inputs.setup-command != '' }}
+        run: ${{ inputs.setup-command }}
 
       - name: Pint(コードスタイルチェック)
         if: ${{ inputs.run-pint }}
